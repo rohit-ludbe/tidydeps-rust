@@ -3,9 +3,6 @@
 # - "Run workflow" in the Actions tab: builds only; the files are attached to the run.
 # - Pushing a version tag (v1.2.3): also publishes a GitHub Release, which the install
 #   scripts and the app's updater read.
-#
-# Repository secret (releases only): UPDATE_SIGNING_KEY, the Ed25519 seed made with
-# `tools/update-sign keygen`. Its public half is PUBLIC_KEY in src/update.rs.
 name: Build and release
 
 on:
@@ -91,25 +88,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-      - name: Collect, checksum and sign
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      - name: Collect files, checksums and latest.json
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           # The app reports Cargo.toml's version and the updater compares it, so the tag must match.
           if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
             echo "::error::Tag $GITHUB_REF_NAME doesn't match Cargo.toml version $VERSION"; exit 1
           fi
-          if [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo "::error::Repository secret UPDATE_SIGNING_KEY is not set: installs and updates need a signed latest.json"; exit 1
-          fi
           mkdir out
           cp macos/TidyDeps-macos.zip macos/TidyDeps.dmg windows/TidyDeps.exe windows/tidydeps-cli.exe \
-            linux/TidyDeps-linux-x86_64.tar.gz linux/tidydeps-linux-x86_64 install.sh install.ps1 out/
-          (cd out && sha256sum TidyDeps* tidydeps* > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          cargo run --release --locked --manifest-path tools/update-sign/Cargo.toml -- \
-            manifest "$VERSION" "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" out \
-            macos=out/TidyDeps-macos.zip windows=out/TidyDeps.exe linux=out/tidydeps-linux-x86_64
+            linux/TidyDeps-linux-x86_64.tar.gz linux/tidydeps-linux-x86_64 scripts/install.sh scripts/install.ps1 out/
+          cd out
+          sha256sum TidyDeps* tidydeps* | tee SHA256SUMS.txt
+          # What installed apps read to find an update (src/system/update.rs).
+          sha() { sha256sum "$1" | cut -d' ' -f1; }
+          jq -n --arg version "$VERSION" --arg base "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" \
+            --arg mac "$(sha TidyDeps-macos.zip)" --arg win "$(sha TidyDeps.exe)" --arg linux "$(sha tidydeps-linux-x86_64)" \
+            '{version: $version,
+              macos:   {url: "\($base)/TidyDeps-macos.zip",       sha256: $mac},
+              windows: {url: "\($base)/TidyDeps.exe",             sha256: $win},
+              linux:   {url: "\($base)/tidydeps-linux-x86_64",    sha256: $linux}}' | tee latest.json
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

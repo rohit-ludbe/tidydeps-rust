@@ -2,19 +2,13 @@
 // tidydeps-cli.exe, a console version for the command line.
 #![cfg_attr(all(windows, not(debug_assertions), not(feature = "console")), windows_subsystem = "windows")]
 
-mod auto;
+mod clean;
 mod cli;
-mod ports;
-mod rules;
-mod scanner;
-mod schedule;
-mod storage;
-mod time;
-mod tools;
-#[cfg(any(windows, target_os = "macos"))]
-mod tray;
+mod inspect;
+mod system;
 mod ui;
-mod update;
+
+use clean::auto;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

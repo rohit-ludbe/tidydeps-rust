@@ -1,5 +1,2 @@
 /target
 /dist
-/tools/*/target
-# Update signing secret: never commit it
-/.update-signing-key

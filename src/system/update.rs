@@ -1,10 +1,9 @@
 //! In-app updates, without an Apple Developer account or a Windows certificate.
 //!
-//! The release workflow attaches to each GitHub Release `latest.json` (version, and per platform a file URL +
-//! SHA-256) and `latest.json.sig`, an Ed25519 signature over its exact bytes made with
-//! the key in the UPDATE_SIGNING_KEY repo secret (`tools/update-sign`). The app trusts
-//! only that key: a manifest that doesn't verify, a file whose hash differs, or a
-//! version that isn't newer is ignored. HTTPS alone isn't relied on.
+//! Each GitHub Release carries a `latest.json`: the version, and per platform a file URL
+//! and its SHA-256. Both it and the files come over HTTPS from the repository named in
+//! Cargo.toml. A URL outside that repository's releases, a file whose hash differs or a
+//! version that isn't newer is refused.
 //!
 //! Installing swaps the app in place and relaunches it:
 //! - macOS: unzip next to the running TidyDeps.app, rename old → `.TidyDeps-old.app`,
@@ -17,17 +16,16 @@
 //! - `cargo run` / debug builds: checks only.
 
 use ring::digest::{SHA256, digest};
-use ring::signature::{ED25519, UnparsedPublicKey};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// Public half of the update signing key (`tools/update-sign keygen`).
-const PUBLIC_KEY: &str = "ba700d3d9e0b1dc69036bedc8325a8077e923cca983918c60e6527924440aec4";
 /// Releases come from the repository named in Cargo.toml, so a fork points at its own.
 const MANIFEST_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest/download/latest.json");
 /// Where to get a build by hand.
 pub const RELEASES_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
+/// Every file the app installs must come from under here.
+const DOWNLOADS: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/download/");
 const MAX_DOWNLOAD: u64 = 300 * 1024 * 1024;
 
 #[cfg(target_os = "macos")]
@@ -44,10 +42,10 @@ pub struct Update {
     sha256: String,
 }
 
-/// `TIDYDEPS_UPDATE_URL` points at another manifest (for testing). It still has to be
-/// signed with the real key, so it can't be used to install anything else.
+/// Debug builds can read another manifest from `TIDYDEPS_UPDATE_URL`, for testing.
 fn manifest_url() -> String {
-    std::env::var("TIDYDEPS_UPDATE_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.into())
+    let other = if cfg!(debug_assertions) { std::env::var("TIDYDEPS_UPDATE_URL").ok() } else { None };
+    other.filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.into())
 }
 
 /// Debug builds don't check on their own unless TIDYDEPS_UPDATE_URL is set.
@@ -66,18 +64,20 @@ pub fn can_install() -> bool {
 
 /// Ok(None) = up to date.
 pub fn check() -> Result<Option<Update>, String> {
-    let url = manifest_url();
-    let body = get(&url, 1024 * 1024)?;
-    let sig = get(&format!("{url}.sig"), 1024)?;
-    verify_signature(&body, &sig)?;
-    let doc: serde_json::Value = serde_json::from_slice(&body).map_err(|_| "The update information is damaged.".to_string())?;
-    let version = doc["version"].as_str().ok_or("The update information is damaged.")?.to_string();
-    if !newer(&version, current()) {
+    read_manifest(&get(&manifest_url(), 1024 * 1024)?, current())
+}
+
+fn read_manifest(body: &[u8], current: &str) -> Result<Option<Update>, String> {
+    let damaged = || "The update information is damaged.".to_string();
+    let doc: serde_json::Value = serde_json::from_slice(body).map_err(|_| damaged())?;
+    let version = doc["version"].as_str().ok_or_else(damaged)?.to_string();
+    if !newer(&version, current) {
         return Ok(None);
     }
     let entry = &doc[PLATFORM];
     match (entry["url"].as_str(), entry["sha256"].as_str()) {
-        (Some(url), Some(sha)) => Ok(Some(Update { version, url: url.into(), sha256: sha.to_ascii_lowercase() })),
+        (Some(url), Some(sha)) if url.starts_with(DOWNLOADS) => Ok(Some(Update { version, url: url.into(), sha256: sha.to_ascii_lowercase() })),
+        (Some(_), Some(_)) => Err("The update points outside TidyDeps' own releases, so it was ignored.".into()),
         _ => Ok(None), // no build for this platform in this release
     }
 }
@@ -225,13 +225,6 @@ fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     resp.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| format!("The download failed ({e})."))
 }
 
-fn verify_signature(body: &[u8], sig_hex: &[u8]) -> Result<(), String> {
-    let bad = || "The update information isn't signed by TidyDeps, so it was ignored.".to_string();
-    let sig = unhex(String::from_utf8_lossy(sig_hex).trim()).ok_or_else(bad)?;
-    let key = unhex(PUBLIC_KEY).expect("PUBLIC_KEY is hex");
-    UnparsedPublicKey::new(&ED25519, key).verify(body, &sig).map_err(|_| bad())
-}
-
 /// "0.2.0" > "0.1.10". Anything after a '-' or '+' is ignored.
 fn newer(candidate: &str, current: &str) -> bool {
     let parse = |v: &str| -> Vec<u64> { v.split(['-', '+']).next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).collect() };
@@ -241,11 +234,6 @@ fn newer(candidate: &str, current: &str) -> bool {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<Vec<u8>> {
-    (s.len() % 2 == 0).then_some(())?;
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
 #[cfg(test)]
@@ -263,8 +251,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsigned_and_tampered_manifests() {
-        assert!(verify_signature(b"{}", b"00").is_err());
-        assert!(verify_signature(b"{}", &[b'a'; 128]).is_err());
+    fn manifest_must_be_newer_and_from_our_releases() {
+        let manifest = |url: &str| serde_json::json!({ "version": "9.0.0", PLATFORM: { "url": url, "sha256": "AB" } }).to_string();
+        let ours = manifest(&format!("{DOWNLOADS}v9.0.0/file"));
+        let found = read_manifest(ours.as_bytes(), "0.3.0").unwrap().unwrap();
+        assert_eq!((found.version.as_str(), found.sha256.as_str()), ("9.0.0", "ab"));
+        assert_eq!(read_manifest(ours.as_bytes(), "9.0.0"), Ok(None), "not newer");
+        assert!(read_manifest(manifest("https://example.com/file").as_bytes(), "0.3.0").is_err(), "someone else's file");
+        assert!(read_manifest(b"not json", "0.3.0").is_err());
+        assert_eq!(read_manifest(br#"{"version":"9.0.0"}"#, "0.3.0"), Ok(None), "no build for this platform");
     }
 }

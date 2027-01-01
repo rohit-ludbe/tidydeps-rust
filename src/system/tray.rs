@@ -1,7 +1,7 @@
 //! Menu bar icon (macOS) / system tray icon (Windows) and low-disk alerts.
 //! While it's on, closing the window keeps TidyDeps running here.
 
-use crate::scanner::{Volume, fmt_bytes};
+use crate::clean::scanner::{Volume, fmt_bytes};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -127,7 +127,7 @@ fn notify(summary: String, body: String) {
 }
 
 fn load_icon() -> Option<Icon> {
-    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("../assets/tray.png")));
+    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("../../assets/tray.png")));
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;

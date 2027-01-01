@@ -8,9 +8,9 @@
 //! - never anything under a "Never clean" path,
 //! - Recycle Bin / Trash by default.
 
-use crate::rules::{self, Category, Risk};
-use crate::time;
-use crate::scanner::{self, DeleteMode, Item};
+use crate::clean::rules::{self, Category, Risk};
+use crate::system::time;
+use crate::clean::scanner::{self, DeleteMode, Item};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

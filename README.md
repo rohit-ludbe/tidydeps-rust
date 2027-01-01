@@ -60,12 +60,21 @@ scripts/build-windows.ps1      # tests, then dist\TidyDeps.exe and dist\tidydeps
 2. Push a matching tag: `git tag v1.2.3 && git push origin v1.2.3`.
 
 [release.yml](.github/workflows/release.yml) tests and builds all three platforms and publishes a GitHub
-Release. Installed apps read its signed `latest.json` and update themselves.
+Release. Installed apps see it the next time they open. No secrets to set up: in a fork, change
+`repository` in `Cargo.toml` and the address in the two install scripts.
 
-Signing needs the repository secret `UPDATE_SIGNING_KEY`. In a fork, make your own key with
-`cargo run --manifest-path tools/update-sign/Cargo.toml -- keygen .update-signing-key`, put the public key
-it prints in `PUBLIC_KEY` in `src/update.rs`, and change `repository` in `Cargo.toml` and the address in
-the two install scripts.
+## Project layout
+
+| Path | What it holds |
+|---|---|
+| `src/clean/` | Detection rules, the scanner, tool caches (Docker, simulators, toolchains), auto-clean |
+| `src/inspect/` | Drive usage and listening ports |
+| `src/system/` | OS scheduler, tray icon, updates, clock |
+| `src/ui/` | The app's window, one file per page or part |
+| `src/cli.rs` | The command line |
+| `tests/` | Tests that run the built program |
+| `scripts/` | Build scripts and the two installers |
+| `packaging/`, `assets/` | Linux menu entry, icons and fonts |
 
 ## License
 

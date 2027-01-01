@@ -2,8 +2,8 @@
 //! folder sizes; projects, copies of the same project and virtual disk files come out
 //! of the same walk. Read-only: nothing here deletes anything.
 
-use crate::rules::{self, Risk};
-use crate::scanner;
+use crate::clean::rules::{self, Risk};
+use crate::clean::scanner;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};

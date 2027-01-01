@@ -2,7 +2,7 @@
 //! this is the same binary that ships.
 //!
 //! Nothing here passes `--yes`: clearing would count towards this computer's real totals.
-//! What clearing removes is covered in `src/auto.rs`.
+//! What clearing removes is covered in `src/clean/auto.rs`.
 
 use std::fs;
 use std::path::PathBuf;

@@ -5,9 +5,9 @@
 //! 30+ days, never repos with uncommitted changes or folders on the "Never
 //! clean" list.
 
-use crate::auto;
-use crate::rules::{Category, Risk};
-use crate::scanner::{self, DeleteMode, Item, fmt_bytes};
+use crate::clean::auto;
+use crate::clean::rules::{Category, Risk};
+use crate::clean::scanner::{self, DeleteMode, Item, fmt_bytes};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

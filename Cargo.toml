@@ -14,7 +14,7 @@ gpui = "0.3.0"
 # font-kit: macOS text rendering (CoreText). Without it GPUI draws no text at all on macOS.
 gpui_platform = { version = "0.3.0", features = ["font-kit"] }
 listeners = "0.6.1"
-# Update manifest signature (Ed25519) and download checksum (SHA-256); already used by ureq's TLS.
+# Checksum of downloaded updates (SHA-256); already used by ureq's TLS.
 ring = "0.17"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

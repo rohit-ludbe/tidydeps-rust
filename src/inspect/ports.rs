@@ -125,7 +125,7 @@ fn project_of(cwd: Option<&Path>, args: &[String]) -> Option<PathBuf> {
             .ancestors()
             .take(6)
             .take_while(|d| d.parent().is_some() && home.as_deref() != Some(*d))
-            .find(|d| crate::storage::project_kind_of(d).is_some())
+            .find(|d| crate::inspect::storage::project_kind_of(d).is_some())
             .map(Path::to_path_buf)
     };
     let installed = |p: &Path| p.components().any(|c| {

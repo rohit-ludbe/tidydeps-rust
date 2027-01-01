@@ -1,7 +1,7 @@
 //! Filesystem scanner and deleter. Pure std + a few crates, no UI code,
 //! so it can be tested headless (`tidydeps --scan <dir>`).
 
-use crate::rules::{self, Category, Risk};
+use crate::clean::rules::{self, Category, Risk};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::collections::HashMap;
@@ -232,7 +232,7 @@ pub fn start(roots: Vec<PathBuf>, system_wide: bool) -> ScanHandle {
             }
             if system_wide && !h.cancel.load(Ordering::Relaxed) {
                 h.progress.lock().unwrap().current = "Docker, simulators and toolchains".into();
-                for item in crate::tools::scan(&h.cancel) {
+                for item in crate::clean::tools::scan(&h.cancel) {
                     push(&h, item);
                 }
             }
@@ -416,12 +416,12 @@ impl Git {
         if let Some(v) = self.dirty.get(git_dir) {
             return *v;
         }
-        let bin = self.bin.get_or_insert_with(|| crate::tools::find("git")).clone();
+        let bin = self.bin.get_or_insert_with(|| crate::clean::tools::find("git")).clone();
         let work_tree = worktree_of(git_dir);
         let dirty = match (bin, work_tree) {
             (Some(bin), Some(wt)) => {
                 let wt = wt.to_string_lossy().to_string();
-                crate::tools::run(&bin, &["-C", &wt, "status", "--porcelain", "--untracked-files=no"], Duration::from_secs(5))
+                crate::clean::tools::run(&bin, &["-C", &wt, "status", "--porcelain", "--untracked-files=no"], Duration::from_secs(5))
                     .is_some_and(|(ok, out)| ok && !out.trim().is_empty())
             }
             _ => false,
@@ -617,7 +617,7 @@ pub fn clean(items: &[Item], mode: DeleteMode) -> Vec<Result<(), String>> {
             }
             Cleaner::Command(cmd) => {
                 let args: Vec<&str> = cmd[1..].iter().map(String::as_str).collect();
-                match crate::tools::run(Path::new(&cmd[0]), &args, Duration::from_secs(600)) {
+                match crate::clean::tools::run(Path::new(&cmd[0]), &args, Duration::from_secs(600)) {
                     Some((true, _)) => Ok(()),
                     Some((false, out)) => Err(out.lines().find(|l| !l.trim().is_empty()).unwrap_or("command failed").trim().to_string()),
                     None => Err(format!("couldn't run {}", it.command_text().unwrap_or_default())),

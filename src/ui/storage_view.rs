@@ -2,7 +2,7 @@
 //! copies of the same project and virtual disks.
 
 use super::*;
-use crate::storage::{self, Entry, Handle, Report};
+use crate::inspect::storage::{self, Entry, Handle, Report};
 
 const MAP_H: f32 = 230.;
 /// Tiles thinner than this can't be read or clicked.

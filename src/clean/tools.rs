@@ -2,8 +2,8 @@
 //! Android emulators and system images, and old toolchain versions (rustup,
 //! nvm, fnm, pyenv). Nothing here is ever suggested for auto-clean.
 
-use crate::rules::{Category, Risk};
-use crate::scanner::{Cleaner, Item, dir_size};
+use crate::clean::rules::{Category, Risk};
+use crate::clean::scanner::{Cleaner, Item, dir_size};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

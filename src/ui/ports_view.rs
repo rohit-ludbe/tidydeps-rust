@@ -1,7 +1,7 @@
 //! Ports page: what listens on this computer, and a way to stop it.
 
 use super::*;
-use crate::ports::{self, Kind, Port};
+use crate::inspect::ports::{self, Kind, Port};
 
 const REFRESH: Duration = Duration::from_secs(3);
 
