@@ -3,6 +3,7 @@
 Finds regenerable developer junk (`node_modules`, Rust `target`, Xcode DerivedData, package caches,
 Docker leftovers, old toolchains and installers) on every drive and clears it to the Trash.
 A desktop app and a command line, written in Rust with [GPUI](https://www.gpui.rs).
+Website: [clean.ufer.app](https://clean.ufer.app)
 
 - **Careful by default.** A folder only counts when a marker file proves what it is (`node_modules`
   needs a `package.json`). Projects with uncommitted changes are never suggested.

@@ -4,6 +4,7 @@ version = "0.3.0"
 edition = "2024"
 description = "Finds and clears build output, dependency installs and caches on every drive"
 license = "MIT"
+homepage = "https://clean.ufer.app"
 # Also where the app and the installers look for releases.
 repository = "https://github.com/rohit-ludbe/tidydeps-rust"
 publish = false
