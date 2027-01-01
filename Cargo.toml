@@ -1,0 +1,52 @@
+[package]
+name = "tidydeps"
+version = "0.3.0"
+edition = "2024"
+description = "Finds and clears build output, dependency installs and caches on every drive"
+license = "MIT"
+# Also where the app and the installers look for releases.
+repository = "https://github.com/rohit-ludbe/tidydeps-rust"
+publish = false
+
+[dependencies]
+dirs = "6"
+gpui = "0.3.0"
+# font-kit: macOS text rendering (CoreText). Without it GPUI draws no text at all on macOS.
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+listeners = "0.6.1"
+# Update manifest signature (Ed25519) and download checksum (SHA-256); already used by ureq's TLS.
+ring = "0.17"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sysinfo = "0.40"
+trash = "5"
+ureq = { version = "3", features = ["json"] }
+
+# Menu bar / system tray icon and low-disk notifications (no Linux build ships yet).
+# Linux: GPUI needs a windowing backend; both are built and picked at runtime.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3.0", features = ["x11", "wayland"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = "0.28"
+notify-rust = "4"
+png = "0.18"
+
+[features]
+# Console subsystem on Windows (tidydeps-cli.exe), so `tidydeps clean` prints to the terminal.
+console = []
+
+[build-dependencies]
+winresource = "0.1"
+
+# For macOS bundling (cargo bundle --release).
+[package.metadata.bundle]
+name = "TidyDeps"
+identifier = "com.tidydeps.app"
+icon = ["assets/icon.icns", "assets/icon.png"]
+category = "public.app-category.developer-tools"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

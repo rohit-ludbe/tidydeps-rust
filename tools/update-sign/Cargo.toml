@@ -1,0 +1,10 @@
+[package]
+name = "update-sign"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Its own crate (not part of the app) so CI can sign on Linux without building GPUI.
+[dependencies]
+ring = "0.17"
+serde_json = "1"

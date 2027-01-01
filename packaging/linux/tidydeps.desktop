@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TidyDeps
+GenericName=Disk Cleaner for Developers
+Comment=Find and clear node_modules, build output and caches
+Exec=tidydeps %F
+Icon=tidydeps
+Terminal=false
+Categories=Development;Utility;
+Keywords=node_modules;cache;cleanup;disk;target;build;
+StartupWMClass=tidydeps
