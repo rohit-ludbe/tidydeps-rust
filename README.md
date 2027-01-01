@@ -78,5 +78,5 @@ Release. Installed apps see it the next time they open. No secrets to set up: in
 
 ## License
 
-[MIT](LICENSE). The bundled fonts, Geist and IBM Plex Serif, are under the
+[MIT](LICENSE). The bundled fonts, Geist and Geist Mono, are under the
 [SIL Open Font License](assets/fonts).

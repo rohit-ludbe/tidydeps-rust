@@ -33,8 +33,6 @@ pub struct Settings {
     pub folders: Vec<PathBuf>,
     /// Never clean anything inside these.
     pub keep: Vec<PathBuf>,
-    /// "light" or "dark"; anything else follows the system until you pick one.
-    pub mode: String,
     /// Look for a new version when TidyDeps opens.
     pub check_updates: bool,
     /// Show the menu bar / tray icon and keep running there when the window closes.
@@ -55,7 +53,6 @@ impl Default for Settings {
             permanent: false,
             folders: Vec::new(),
             keep: Vec::new(),
-            mode: "system".into(),
             check_updates: true,
             tray: true,
             disk_alerts: true,

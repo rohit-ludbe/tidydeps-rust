@@ -4,7 +4,13 @@
 use super::*;
 use crate::inspect::storage::{self, Entry, Handle, Report};
 
-const MAP_H: f32 = 230.;
+/// The map gives way to the list in a short window.
+fn map_height(window: f32) -> f32 {
+    (window - 490.).clamp(90., 200.)
+}
+
+/// One line of text and room around it.
+const LINE_H: f32 = 50.;
 /// Tiles thinner than this can't be read or clicked.
 const MIN_TILE: f32 = 4.;
 
@@ -339,11 +345,11 @@ impl TidyDeps {
 
     // ------------------------------------------------ views
 
-    pub(super) fn storage_view(&self, width: f32, t: Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn storage_view(&self, width: f32, height: f32, t: Theme, cx: &mut Context<Self>) -> AnyElement {
         match &self.storage.report {
             _ if self.storage_busy() => self.storage_progress(t),
             None => self.storage_start(t, cx),
-            Some(r) => self.storage_report(r.clone(), width, t, cx),
+            Some(r) => self.storage_report(r.clone(), width, height, t, cx),
         }
     }
 
@@ -352,37 +358,38 @@ impl TidyDeps {
             let used = v.total.saturating_sub(v.free);
             let share = if v.total > 0 { used as f32 / v.total as f32 } else { 0. };
             let mount = v.mount.clone();
+            let name = if v.name.is_empty() { v.mount.display().to_string() } else { v.name.clone() };
             div()
                 .id(("drive", i))
-                .p_4()
+                .px_6()
+                .py_5()
                 .flex()
-                .flex_col()
-                .gap_2()
-                .rounded(px(12.))
-                .border_1()
-                .border_color(t.line2)
-                .bg(t.card)
+                .items_center()
+                .gap_4()
+                .border_b_1()
+                .border_color(t.line)
                 .cursor_pointer()
                 .hover(|s| s.bg(t.hover))
                 .on_click(cx.listener(move |this, _, _, cx| this.analyze(mount.clone(), cx)))
+                .child(tile("disk", if v.external { SKY } else { INDIGO }))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(0.))
                         .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().font_weight(FontWeight::MEDIUM).child(format!("{} {}", v.mount.display(), v.name)))
-                        .when(v.external, |d| d.child(div().text_size(px(12.5)).text_color(t.muted).child("external")))
-                        .child(div().flex_1())
-                        .child(div().text_size(px(12.5)).text_color(t.muted).child(format!("{} free of {}", fmt_bytes(v.free), fmt_bytes(v.total)))),
+                        .flex_col()
+                        .gap(px(9.))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_between()
+                                .gap_4()
+                                .child(div().min_w(px(0.)).truncate().font_weight(FontWeight::MEDIUM).child(if v.external { format!("{name} · external") } else { name }))
+                                .child(div().flex_shrink_0().text_color(t.ink2).child(format!("{} free of {}", fmt_bytes(v.free), fmt_bytes(v.total)))),
+                        )
+                        .child(meter(share, if share > 0.9 { t.red } else if share > 0.75 { t.amber } else { t.violet }, t)),
                 )
-                .child(
-                    div()
-                        .w_full()
-                        .h(px(8.))
-                        .rounded_full()
-                        .bg(t.line)
-                        .child(div().h_full().w(relative(share.clamp(0., 1.))).rounded_full().bg(if share > 0.9 { t.red } else if share > 0.75 { t.amber } else { t.green })),
-                )
+                .child(icon("chevron", 18., t.muted))
         });
         div()
             .id("storage-start")
@@ -393,23 +400,16 @@ impl TidyDeps {
                 div().flex().justify_center().child(
                     div()
                         .w_full()
-                        .max_w(px(640.))
+                        .max_w(px(760.))
                         .px_8()
                         .py_12()
                         .flex()
                         .flex_col()
-                        .gap_3()
-                        .child(title("See what fills a drive", 34., t))
+                        .child(headline("See what", "fills a drive.", 34., t))
+                        .child(div().mt_4().text_size(px(16.)).text_color(t.ink2).child("Choose one to measure. This only looks; it never removes anything."))
+                        .child(card(t).mt_8().child(div().mb(px(-1.)).children(drives)))
                         .child(
-                            div()
-                                .mb_3()
-                                .text_size(px(15.))
-                                .text_color(t.ink2)
-                                .child("Folder sizes, your largest projects, copies of the same project, and Docker, WSL and virtual machine disks. This only looks; it never removes anything."),
-                        )
-                        .children(drives)
-                        .child(
-                            div().mt_2().flex().child(button("s-folder", "Choose a folder…", false, true, t).on_click(cx.listener(|_, _, _, cx| {
+                            div().mt_6().flex().child(button("s-folder", "Choose a folder…", false, true, t).h(px(42.)).on_click(cx.listener(|_, _, _, cx| {
                                 Self::pick_folders(cx, |this, mut paths, cx| {
                                     if !paths.is_empty() {
                                         this.analyze(paths.remove(0), cx)
@@ -431,38 +431,43 @@ impl TidyDeps {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap_3()
+            .gap_4()
             .px_8()
-            .child(title(format!("Measuring {root}"), 34., t))
-            .child(div().font_family(MONO).text_size(px(22.)).child(fmt_bytes(p.bytes)))
-            .child(div().text_color(t.ink2).child(format!("{} files in {} folders", commas(p.files), commas(p.folders))))
-            .child(div().max_w(px(620.)).truncate().text_size(px(12.5)).text_color(t.muted).child(if p.comparing { "Comparing projects…".to_string() } else { p.current.clone() }))
+            .child(headline("Measuring", fmt_bytes(p.bytes), 34., t))
+            .child(div().text_size(px(16.)).text_color(t.ink2).child(format!("{} files in {} folders", commas(p.files), commas(p.folders))))
+            .child(div().max_w(px(620.)).truncate().text_size(px(13.5)).text_color(t.muted).child(if p.comparing {
+                "Comparing projects…".to_string()
+            } else if p.current.is_empty() {
+                root
+            } else {
+                p.current.clone()
+            }))
             .into_any_element()
     }
 
-    fn storage_report(&self, r: Arc<Report>, width: f32, t: Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn storage_report(&self, r: Arc<Report>, width: f32, height: f32, t: Theme, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.storage;
         let tabs = Tab::ALL.map(|tab| {
-            let n = match tab {
-                Tab::Folders => String::new(),
-                Tab::Projects => format!(" {}", r.projects.len()),
-                Tab::Copies => format!(" {}", r.copies.len()),
-                Tab::Disks => format!(" {}", r.disks.len()),
+            let label = match tab {
+                Tab::Folders => tab.label().to_string(),
+                Tab::Projects => format!("{} {}", tab.label(), r.projects.len()),
+                Tab::Copies => format!("{} {}", tab.label(), r.copies.len()),
+                Tab::Disks => format!("{} {}", tab.label(), r.disks.len()),
             };
-            text_option(tab.label(), format!("{}{n}", tab.label()), s.tab == tab, t).on_click(cx.listener(move |this, _, _, cx| {
+            strip_tab(tab.label(), label, s.tab == tab, t).on_click(cx.listener(move |this, _, _, cx| {
                 this.storage_tab(tab);
                 cx.notify();
             }))
         });
-        let mut facts = format!("{} in {} files · {:.1}s", fmt_bytes(r.nodes[0].bytes), commas(r.nodes[0].files), r.took.as_secs_f32());
+        let mut facts = format!("{} files, measured in {:.1}s", commas(r.nodes[0].files), r.took.as_secs_f32());
         if r.denied > 0 {
             facts += &format!(" · {} folder{} not readable", commas(r.denied), if r.denied == 1 { "" } else { "s" });
         }
         let hint = match s.tab {
             Tab::Folders => None,
-            Tab::Projects => Some("Every Git repo and every top-level project, with its dependencies and build output."),
-            Tab::Copies => Some("Same Git remote, or at least 80% of source files with the same name and size. Check each copy for unpushed work before you remove it."),
-            Tab::Disks => Some("These files grow as they're used and usually keep their size after you delete things inside. Prune or compact them with the tool that owns them; never delete the file itself unless you want to lose everything in it."),
+            Tab::Projects => Some("Every Git repo and top-level project, with its dependencies and build output."),
+            Tab::Copies => Some("Same Git remote, or at least 80% of source files alike. Check each copy for unpushed work before you remove it."),
+            Tab::Disks => Some("Shrink these with the tool that owns them. Deleting the file itself loses everything in it."),
         };
         let list: AnyElement = if s.lines.is_empty() {
             let text = match s.tab {
@@ -472,7 +477,7 @@ impl TidyDeps {
                 Tab::Copies => "No duplicate projects found here.",
                 Tab::Disks => "No Docker, WSL or virtual machine disks found here.",
             };
-            div().flex_1().flex().items_center().justify_center().text_color(t.muted).child(text).into_any_element()
+            div().flex_1().flex().items_center().justify_center().text_color(t.ink2).child(text).into_any_element()
         } else {
             uniform_list(
                 "store",
@@ -481,45 +486,35 @@ impl TidyDeps {
             )
             .track_scroll(&s.scroll)
             .flex_1()
-            .px_5()
-            .py_2()
             .into_any_element()
         };
-        div()
-            .flex_1()
-            .min_h(px(0.))
+        let top = div()
+            .px_8()
+            .pt_5()
             .flex()
-            .flex_col()
+            .flex_shrink_0()
+            .items_center()
+            .gap_8()
             .child(
                 div()
-                    .px_6()
-                    .pt_3()
-                    .pb_2()
-                    .flex()
-                    .items_center()
-                    .gap_5()
-                    .text_size(px(13.5))
-                    .children(tabs)
-                    .child(div().flex_1())
-                    .child(div().text_size(px(12.5)).text_color(t.muted).child(facts)),
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(headline(fmt_bytes(r.nodes[0].bytes), "in all.", 26., t))
+                    .child(div().mt_1().truncate().text_size(px(14.)).text_color(t.ink2).child(facts)),
             )
-            .children(hint.map(|h| div().px_6().pb_2().text_size(px(12.5)).text_color(t.muted).child(h)))
-            .when(s.tab == Tab::Folders, |d| d.child(self.crumbs(&r, t, cx)).child(self.map(&r, width - 48., t, cx)).child(
-                div()
-                    .px_6()
-                    .pt(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(12.))
-                    .text_color(t.muted)
-                    .child("Click a block to open that folder and see its files. Point at a small one for its name and size.")
-                    .child(div().ml_2().size(px(10.)).flex_shrink_0().rounded(px(3.)).bg(t.green.opacity(0.35)))
-                    .child("can be cleared"),
-            ))
-            .child(list)
-            .child(self.storage_footer(t, cx))
-            .into_any_element()
+            .child(div().w(px(340.)).flex_shrink_0().child(self.tool_search(t)));
+        let sheet = card(t)
+            .mx_8()
+            .my_5()
+            .flex_1()
+            .min_h(px(0.))
+            .child(tab_strip(t).children(tabs))
+            .children(hint.map(|h| div().px_5().py_3().flex_shrink_0().border_b_1().border_color(t.line).text_size(px(14.)).text_color(t.ink2).child(h)))
+            .when(s.tab == Tab::Folders, |d| {
+                d.child(self.crumbs(&r, t, cx)).child(self.map(&r, width - 64. - 2. - 40., map_height(height), t, cx)).child(div().h(px(16.)).flex_shrink_0().border_b_1().border_color(t.line))
+            })
+            .child(list);
+        div().flex_1().min_h(px(0.)).flex().flex_col().child(top).child(sheet).child(self.storage_footer(t, cx)).into_any_element()
     }
 
     fn crumbs(&self, r: &Report, t: Theme, cx: &mut Context<Self>) -> Div {
@@ -533,13 +528,14 @@ impl TidyDeps {
         let hidden = 1..chain.len().saturating_sub(4).max(1);
         let gap = hidden.clone();
         div()
-            .px_6()
-            .pb_2()
+            .h(px(48.))
+            .flex_shrink_0()
+            .px_5()
             .flex()
             .items_center()
             .gap_1()
             .overflow_hidden()
-            .text_size(px(13.5))
+            .text_size(px(14.))
             .children(chain.into_iter().enumerate().filter(move |(i, _)| !hidden.contains(i)).map(|(i, n)| {
                 div()
                     .flex()
@@ -558,19 +554,20 @@ impl TidyDeps {
                     )
             }))
             .child(div().flex_1())
-            .child(div().flex_shrink_0().font_family(MONO).child(fmt_bytes(r.nodes[self.storage.here as usize].bytes)))
+            .child(div().size(px(10.)).flex_shrink_0().rounded(px(3.)).bg(t.green.opacity(0.35)))
+            .child(div().ml_1().flex_shrink_0().text_size(px(13.5)).text_color(t.muted).child("can be cleared"))
     }
 
     /// The open folder as a treemap. Click a folder to open it.
-    fn map(&self, r: &Report, width: f32, t: Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn map(&self, r: &Report, width: f32, height: f32, t: Theme, cx: &mut Context<Self>) -> AnyElement {
         let entries: Vec<(Entry, u64)> = r.entries(self.storage.here).into_iter().take(80).collect();
         let sizes: Vec<u64> = entries.iter().map(|e| e.1).collect();
-        let tiles = storage::treemap(&sizes, width, MAP_H);
+        let tiles = storage::treemap(&sizes, width, height);
         let total = r.nodes[self.storage.here as usize].bytes;
         let q = self.tool_query.trim().to_lowercase();
         div()
-            .mx_6()
-            .h(px(MAP_H))
+            .mx_5()
+            .h(px(height))
             .flex_shrink_0()
             .relative()
             .overflow_hidden()
@@ -582,7 +579,7 @@ impl TidyDeps {
                 let (name, note) = tile_tip(r, &e, bytes, total);
                 let found = hit(&q, &name);
                 let row = name.clone();
-                let fill = if junk { t.green.opacity(0.22) } else if node.is_some() { t.sel } else { t.line };
+                let fill = if junk { t.green.opacity(0.20) } else if node.is_some() { t.violet.opacity(0.13) } else { t.line };
                 div()
                     .id(("tile", i))
                     .absolute()
@@ -610,12 +607,12 @@ impl TidyDeps {
                             .rounded(px(4.))
                             .bg(fill)
                             .when(tile.w > 64. && tile.h > 26., |d| {
-                                d.px(px(6.))
-                                    .py(px(4.))
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
+                                d.px(px(9.))
+                                    .py(px(6.))
+                                    .text_size(px(13.))
+                                    .line_height(px(17.))
                                     .child(div().truncate().child(name))
-                                    .when(tile.h > 44., |d| d.child(div().truncate().font_family(MONO).text_size(px(11.)).text_color(t.ink2).child(fmt_bytes(bytes))))
+                                    .when(tile.h > 44., |d| d.child(div().truncate().text_size(px(12.)).text_color(t.ink2).child(fmt_bytes(bytes))))
                             }),
                     )
             }))
@@ -624,25 +621,30 @@ impl TidyDeps {
 
     fn render_store(&self, i: usize, t: Theme, cx: &mut Context<Self>) -> AnyElement {
         let r = match self.storage.lines.get(i) {
-            Some(StoreLine::Head { label, note, right }) => return group_band(label, note.clone(), right.clone(), false, t),
+            Some(StoreLine::Head { label, note, right }) => return group_band(label, note.clone(), right.clone(), LINE_H, t),
             Some(StoreLine::Row(r)) => r,
             None => return div().into_any_element(),
         };
         let cur = self.storage.cursor == i;
         let node = r.node;
+        let mut note = r.share.map(|s| format!("{} of this folder", percent(s))).unwrap_or_default();
+        if node.is_some() {
+            note += if note.is_empty() { "Double-click to open" } else { " · Double-click to open" };
+        }
         div()
             .id(("store-row", i))
             .w_full()
-            .h(px(ROW_H))
-            .px_3()
+            .h(px(LINE_H))
+            .px_5()
             .flex()
             .items_center()
             .gap_3()
-            .rounded(px(8.))
+            .border_b_1()
+            .border_color(t.line)
             .cursor_pointer()
             .when(cur, |d| d.bg(t.sel))
             .when(!cur, |d| d.hover(|s| s.bg(t.hover)))
-            .when_some(r.path.as_deref(), |d, p| d.tooltip(tip(self.short(p), if node.is_some() { "Double-click to open" } else { "" }, t)))
+            .when_some(r.path.as_deref(), |d, p| d.tooltip(tip(self.short(p), note, t)))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 this.storage.cursor = i;
                 if let (Some(n), true) = (node, e.click_count() == 2) {
@@ -650,18 +652,7 @@ impl TidyDeps {
                 }
                 cx.notify();
             }))
-            .when_some(r.share, |d, share| {
-                d.child(
-                    div()
-                        .w(px(90.))
-                        .h(px(6.))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(t.line)
-                        .child(div().h_full().w(relative(share.clamp(0., 1.))).rounded_full().bg(if r.green.is_empty() { t.ink2 } else { t.green })),
-                )
-                .child(div().w(px(44.)).flex_shrink_0().font_family(MONO).text_size(px(12.)).text_color(t.muted).child(percent(share)))
-            })
+            .child(icon(if node.is_some() { "folder" } else { "file" }, 18., if r.green.is_empty() { t.muted } else { t.green }))
             .child(
                 div()
                     .flex_1()
@@ -669,12 +660,13 @@ impl TidyDeps {
                     .overflow_hidden()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .child(div().max_w(relative(0.6)).flex_shrink_0().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone()))
-                    .child(div().flex_1().min_w(px(0.)).truncate().text_size(px(12.5)).text_color(t.muted).child(r.detail.clone())),
+                    .child(div().flex_1().min_w(px(0.)).truncate().text_size(px(13.5)).text_color(t.muted).child(r.detail.clone())),
             )
-            .when(!r.green.is_empty(), |d| d.child(div().flex_shrink_0().text_size(px(12.5)).text_color(t.green).child(r.green.clone())))
-            .child(div().w(px(90.)).flex_shrink_0().flex().justify_end().font_family(MONO).text_size(px(13.)).child(fmt_bytes(r.bytes)))
+            .when(!r.green.is_empty(), |d| d.child(div().flex_shrink_0().text_size(px(13.5)).text_color(t.green).child(r.green.clone())))
+            .when_some(r.share, |d, share| d.child(div().w(px(110.)).flex_shrink_0().child(meter(share, if r.green.is_empty() { t.violet } else { t.green }, t))))
+            .child(div().w(px(90.)).flex_shrink_0().flex().justify_end().child(fmt_bytes(r.bytes)))
             .into_any_element()
     }
 
@@ -686,15 +678,16 @@ impl TidyDeps {
         let label = path.as_deref().map(|p| self.short(p)).unwrap_or_default();
         let can_scan = folder.is_some() && self.busy.is_none() && !self.scanning;
         div()
-            .h(px(56.))
+            .h(px(68.))
             .flex_shrink_0()
-            .px_6()
+            .px_8()
             .flex()
             .items_center()
             .gap_3()
             .border_t_1()
             .border_color(t.line)
-            .child(div().flex_1().min_w(px(0.)).truncate().font_family(MONO).text_size(px(12.5)).text_color(t.ink2).child(label))
+            .bg(t.card)
+            .child(div().flex_1().min_w(px(0.)).truncate().text_size(px(14.)).text_color(t.ink2).child(label))
             .when_some(path, |d, p| d.child(button("s-reveal", format!("Reveal in {}", file_manager()), false, true, t).on_click(move |_, _, cx| cx.reveal_path(&p))))
             .when_some(folder, |d, p| {
                 d.child(button("s-clean", "Find what can be cleared", true, can_scan, t).when(can_scan, |b| b.on_click(cx.listener(move |this, _, _, cx| {

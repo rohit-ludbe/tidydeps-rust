@@ -30,13 +30,12 @@ pub(super) fn show_main(cx: &mut App, folders: Vec<PathBuf>, scan_all: bool) {
                 titlebar: Some(TitlebarOptions {
                     title: Some("TidyDeps".into()),
                     appears_transparent: MAC,
-                    traffic_light_position: MAC.then(|| point(px(18.), px(22.))),
+                    traffic_light_position: MAC.then(|| point(px(20.), px(25.))),
                 }),
                 ..Default::default()
             },
             move |window, cx| {
                 let view = cx.new(|cx| {
-                    cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
                     let mut app = TidyDeps::new(cx);
                     if let (Some(p), Some(folder)) = (dev_page().filter(|p| p.starts_with("storage")), folders.first()) {
                         app.storage_tab_named(p.split(':').nth(1).unwrap_or_default());
@@ -62,7 +61,7 @@ pub(super) fn show_main(cx: &mut App, folders: Vec<PathBuf>, scan_all: bool) {
 }
 
 pub fn run(initial_folders: Vec<PathBuf>) {
-    let app = application();
+    let app = application().with_assets(Icons);
     // macOS: clicking the Dock icon with no window open brings one back.
     app.on_reopen(|cx| show_main(cx, Vec::new(), false));
     app.run(|cx: &mut App| {

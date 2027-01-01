@@ -213,7 +213,7 @@ impl TidyDeps {
                 _ if !self.tool_query.is_empty() => "No port matches this.".into(),
                 _ => "Nothing is listening on this computer.".into(),
             };
-            div().flex_1().flex().items_center().justify_center().px_8().text_color(t.muted).child(div().max_w(px(420.)).text_center().child(text)).into_any_element()
+            div().flex_1().flex().items_center().justify_center().px_8().text_color(t.ink2).child(div().max_w(px(420.)).text_center().child(text)).into_any_element()
         } else {
             uniform_list(
                 "ports",
@@ -222,25 +222,27 @@ impl TidyDeps {
             )
             .track_scroll(&s.scroll)
             .flex_1()
-            .px_5()
-            .py_2()
             .into_any_element()
         };
-        div()
+        let n = s.list.len();
+        let head = match n {
+            0 if s.loaded_at.is_none() => headline("Looking for", "open ports.", 28., t),
+            1 => headline("1 port", "in use.", 28., t),
+            n => headline(format!("{n} ports"), "in use.", 28., t),
+        };
+        let left = div()
             .flex_1()
-            .min_h(px(0.))
+            .min_w(px(0.))
             .flex()
-            .child(div().flex_1().min_w(px(0.)).flex().flex_col().border_r_1().border_color(t.line).child(list))
-            .child(self.port_pane(t, cx))
-            .into_any_element()
+            .flex_col()
+            .child(page_top(head, "What listens on this computer, and a way to stop it.", self.tool_search(t), t))
+            .child(card(t).mx_8().mt_5().mb_6().flex_1().min_h(px(0.)).child(list));
+        div().flex_1().min_h(px(0.)).flex().child(left).child(self.port_pane(t, cx)).into_any_element()
     }
 
     fn render_port(&self, li: usize, t: Theme, cx: &mut Context<Self>) -> AnyElement {
         let i = match self.ports.lines.get(li) {
-            Some(PortLine::Head(label, n)) => {
-                let note = if *n == 1 { "1 port".to_string() } else { format!("{n} ports") };
-                return group_band(label, note, String::new(), *label == "Development", t);
-            }
+            Some(PortLine::Head(label, n)) => return group_band(label, n.to_string(), String::new(), ROW_H, t),
             Some(PortLine::Row(i)) => *i,
             None => return div().into_any_element(),
         };
@@ -248,15 +250,28 @@ impl TidyDeps {
         let key = (p.port, p.pid);
         let cur = self.ports.cursor == Some(key);
         let project = p.project.as_ref().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string());
+        // The process is worth a line only when it isn't the name already.
+        let about = match &project {
+            Some(_) => p.what.clone(),
+            None if p.name != p.what => p.name.clone(),
+            None => format!("process {}", p.pid),
+        };
+        let (icon, tone) = match p.kind {
+            Kind::Dev => ("code", INDIGO),
+            Kind::Service => ("database", EMERALD),
+            Kind::App => ("box", ORANGE),
+            Kind::System => ("server", STONE),
+        };
         div()
             .id(("port", li))
             .w_full()
             .h(px(ROW_H))
-            .px_3()
+            .px_5()
             .flex()
             .items_center()
-            .gap_3()
-            .rounded(px(8.))
+            .gap_4()
+            .border_b_1()
+            .border_color(t.line)
             .cursor_pointer()
             .when(cur, |d| d.bg(t.sel))
             .when(!cur, |d| d.hover(|s| s.bg(t.hover)))
@@ -264,104 +279,89 @@ impl TidyDeps {
                 this.ports.cursor = Some(key);
                 cx.notify();
             }))
-            .child(div().w(px(56.)).flex_shrink_0().font_family(MONO).font_weight(FontWeight::MEDIUM).child(p.port.to_string()))
+            .child(tile(icon, tone))
             .child(
                 div()
                     .flex_1()
                     .min_w(px(0.))
-                    .overflow_hidden()
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_shrink_0().font_weight(FontWeight::MEDIUM).child(project.clone().unwrap_or_else(|| p.what.clone())))
-                    .when(project.is_some(), |d| d.child(div().truncate().text_color(t.ink2).child(p.what.clone()))),
+                    .flex_col()
+                    .child(div().truncate().font_weight(FontWeight::MEDIUM).child(project.unwrap_or_else(|| p.what.clone())))
+                    .child(div().truncate().text_size(px(13.5)).text_color(t.muted).child(about)),
             )
-            .when(self.ports.stopping == Some(key), |d| d.child(div().text_size(px(12.5)).text_color(t.muted).child("stopping…")))
-            .child(div().flex_shrink_0().text_size(px(12.5)).text_color(t.muted).child(format!("{} · {}", p.name, p.pid)))
+            .when(self.ports.stopping == Some(key), |d| d.child(div().text_size(px(13.5)).text_color(t.muted).child("stopping…")))
+            .child(div().flex_shrink_0().font_family(MONO).text_size(px(16.)).child(p.port.to_string()))
             .into_any_element()
     }
 
+    /// Details of the port under the cursor.
     fn port_pane(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let pane = div().w(px(400.)).flex_shrink_0().px_8().py_6().flex().flex_col();
         let Some(p) = self.port_at_cursor() else {
-            return pane.child(title("Ports", 24., t)).child(div().mt_2().text_color(t.muted).child("Type a port number to see what uses it, or if it's free."));
+            return side_pane("port-details", detail_empty("Type a port number to see what uses it, or if it's free.", t), None, t);
         };
         let system = p.kind == Kind::System;
         let url = address(p);
         let web = is_web(p);
         let copy = url.clone();
-        let mono = |s: String| div().font_family(MONO).text_size(px(12.5)).child(s);
         let place = p.project.clone().or_else(|| (!p.exe.is_empty()).then(|| PathBuf::from(&p.exe)));
         let uptime = (p.started > 0).then(|| duration(time::now_unix().saturating_sub(p.started)));
         // Long command lines keep their start; the full one can be copied.
-        let mut command: String = p.command.chars().take(220).collect();
+        let mut command: String = p.command.chars().take(140).collect();
         if command.len() < p.command.len() {
             command.push('…');
         }
         let full = p.command.clone();
-        pane.child(div().text_size(px(12.5)).text_color(t.muted).truncate().child(match &p.project {
-            Some(d) => self.short(d),
-            None => p.name.clone(),
-        }))
-        .child(title(p.what.clone(), 30., t).mt_1().max_w_full())
-        .child(div().mt_3().mb_4().font_family(MONO).text_size(px(26.)).child(format!(":{}", p.port)))
-        .when(system, |d| d.child(div().mb_3().text_size(px(13.)).text_color(t.muted).child("Part of the operating system, so TidyDeps won't stop it.")))
-        .when(p.exposed && !system, |d| {
-            d.child(div().mb_3().text_size(px(13.)).text_color(t.amber).child("Listens on all networks: other devices can reach it if your firewall allows it."))
-        })
-        .child(fact("Process", mono(format!("{} · {}", p.name, p.pid)), t))
-        .child(fact("Reachable from", if p.exposed { "your network" } else { "this computer only" }, t))
-        .when_some(uptime, |d, u| d.child(fact("Running for", u, t)))
-        .when(p.memory > 0, |d| d.child(fact("Memory", mono(fmt_bytes(p.memory)), t)))
-        .when(!p.parents.is_empty(), |d| {
-            d.child(div().mt_2().text_size(px(12.5)).text_color(t.muted).child(format!("Started by {}", p.parents.iter().take(3).cloned().collect::<Vec<_>>().join(" ← "))))
-        })
-        .when(!command.is_empty(), |d| {
-            d.child(
-                div()
-                    .id("p-command")
-                    .mt_3()
-                    .p_2()
-                    .rounded(px(6.))
-                    .bg(t.card)
-                    .max_h(px(120.))
-                    .overflow_hidden()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(t.hover))
-                    .font_family(MONO)
-                    .text_size(px(11.5))
-                    .text_color(t.ink2)
-                    .child(command)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
-                        this.notice = Some(("Command copied.".into(), false));
-                        cx.notify();
-                    })),
-            )
-        })
-        .child(div().flex_1())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .text_size(px(13.5))
-                .when(web, |d| d.child(action_row("p-open", "Open in browser".into(), &["↵"], t).on_click(move |_, _, cx| cx.open_url(&url))))
-                .child(action_row("p-copy", "Copy address".into(), &[], t).on_click(cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    this.notice = Some((format!("Copied {copy}."), false));
-                    cx.notify();
-                })))
-                .when_some(place, |d, path| {
-                    d.child(action_row("p-reveal", format!("Reveal in {}", file_manager()), &[MOD, "R"], t).on_click(move |_, _, cx| cx.reveal_path(&path)))
-                })
-                .when(!system, |d| {
-                    d.child(
-                        action_row("p-stop", "Stop process".into(), &[MOD, if MAC { "⌫" } else { "Backspace" }], t)
-                            .text_color(t.red)
-                            .on_click(cx.listener(|this, _, window, cx| this.request_stop(window, cx))),
-                    )
-                }),
-        )
+        let details = div()
+            .child(detail_head(p.what.clone(), p.project.as_ref().map(|d| self.short(d)).unwrap_or_else(|| p.name.clone()), p.port.to_string(), t))
+            .child(detail_row("Process", p.name.clone(), t))
+            .child(detail_row("ID", p.pid.to_string(), t))
+            .when_some(uptime, |d, u| d.child(detail_row("Running for", u, t)))
+            .when(p.memory > 0, |d| d.child(detail_row("Memory", fmt_bytes(p.memory), t)))
+            .child(detail_row("Open to", if p.exposed { "your network" } else { "this computer" }, t))
+            .when(!p.parents.is_empty(), |d| d.child(detail_row("Started by", p.parents.iter().take(3).cloned().collect::<Vec<_>>().join(" ← "), t)))
+            .when(system, |d| d.child(detail_note("Part of the operating system, so TidyDeps won't stop it.", t.ink2)))
+            .when(p.exposed && !system, |d| d.child(detail_note("Other devices on your network can reach it if your firewall allows it.", t.amber)))
+            .when(!command.is_empty(), |d| {
+                d.child(
+                    div()
+                        .id("p-command")
+                        .mt_4()
+                        .p_2()
+                        .rounded(px(4.))
+                        .bg(t.sel)
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.line))
+                        .font_family(MONO)
+                        .text_size(px(12.))
+                        .text_color(t.ink2)
+                        .tooltip(tip("Copy the command", "", t))
+                        .child(command)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
+                            this.notice = Some(("Command copied.".into(), false));
+                            cx.notify();
+                        })),
+                )
+            });
+        let actions = div()
+            .when(web, |d| d.child(action_row("p-open", "Open in browser".into(), &["↵"], t).on_click(move |_, _, cx| cx.open_url(&url))))
+            .child(action_row("p-copy", "Copy address".into(), &[], t).on_click(cx.listener(move |this, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                this.notice = Some((format!("Copied {copy}."), false));
+                cx.notify();
+            })))
+            .when_some(place, |d, path| {
+                d.child(action_row("p-reveal", format!("Reveal in {}", file_manager()), &[MOD, "R"], t).on_click(move |_, _, cx| cx.reveal_path(&path)))
+            })
+            .when(!system, |d| {
+                d.child(
+                    action_row("p-stop", "Stop process".into(), &[MOD, if MAC { "⌫" } else { "Backspace" }], t)
+                        .text_color(t.red)
+                        .on_click(cx.listener(|this, _, window, cx| this.request_stop(window, cx))),
+                )
+            });
+        side_pane("port-details", details, Some(actions), t)
     }
 }
 

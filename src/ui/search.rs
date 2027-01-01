@@ -2,6 +2,8 @@
 
 use super::*;
 
+const SUG_H: f32 = 48.;
+
 impl TidyDeps {
     /// Filters worth offering for the current query, with what each would show.
     pub(super) fn rebuild_suggestions(&mut self) {
@@ -55,122 +57,61 @@ impl TidyDeps {
     }
 
     pub(super) fn suggest_panel(&self, t: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let sep = || div().text_color(t.line2).child("·");
-        if let Some(e) = self.editing {
-            let hints = div()
-                .h(px(40.))
-                .flex_shrink_0()
-                .px_4()
-                .flex()
-                .items_center()
-                .gap_2()
-                .border_b_1()
-                .border_color(t.line)
-                .text_size(px(12.5))
-                .text_color(t.muted)
-                .child(kbd("↵", t))
-                .child("replace")
-                .child(sep())
-                .child(kbd("↑↓", t))
-                .child("navigate")
-
-                .child(sep())
-                .child(kbd("Esc", t))
-                .child("cancel")
-                .child(div().flex_1())
-                .child(div().text_color(t.ink2).child(format!("Editing {}", self.filters.get(e).map_or("", |f| f.kind()).to_lowercase())))
-                .child(div().w_3())
-                .child(link("sug-remove", "Remove", t).text_color(t.red).on_click(cx.listener(move |this, _, _, cx| {
+        let bar = div().h(px(46.)).flex_shrink_0().px_5().flex().items_center().gap_5().border_b_1().border_color(t.line).text_size(px(13.5)).text_color(t.muted);
+        let bar = if let Some(e) = self.editing {
+            bar.child(format!("Choose another {}", self.filters.get(e).map_or("", |f| f.kind()).to_lowercase())).child(div().flex_1()).child(
+                link("sug-remove", "Remove filter", t).text_color(t.red).on_click(cx.listener(move |this, _, _, cx| {
                     if e < this.filters.len() {
                         this.filters.remove(e);
                     }
                     this.close_panel();
                     cx.notify();
-                })));
-            return self.panel_box(hints, t, cx);
-        }
-        let hints = div()
-            .h(px(40.))
-            .flex_shrink_0()
-            .px_4()
-            .flex()
-            .items_center()
-            .gap_2()
-            .border_b_1()
-            .border_color(t.line)
-            .text_size(px(12.5))
-            .text_color(t.muted)
-            .child(kbd("↵", t))
-            .child("add filter")
-            .child(sep())
-            .child(kbd(format!("{MOD} ↵"), t))
-            .child("add & close")
-            .child(sep())
-            .child(kbd("↑↓", t))
-            .child("navigate")
-            .child(div().flex_1())
-            .when(self.scanning, |d| d.child(div().text_color(t.green).child("Scan is still running")).child(div().w_2()))
-            .when(!self.filters.is_empty(), |d| {
-                d.child(link("sug-clear", "Clear filters", t).text_color(t.ink2).on_click(cx.listener(|this, _, _, cx| {
-                    this.filters.clear();
-                    cx.notify();
-                })))
-            })
-            .child(div().w_2())
-            .child(link("sug-done", "Show results", t).font_weight(FontWeight::MEDIUM).on_click(cx.listener(|this, _, _, cx| {
-                this.close_panel();
-                cx.notify();
-            })));
-        self.panel_box(hints, t, cx)
-    }
-
-    /// The dropdown card: hint bar on top, then a list capped in height.
-    pub(super) fn panel_box(&self, hints: Div, t: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let list_h = if self.sugs.is_empty() { 96. } else { (self.sugs.len() as f32 * 62. + 20.).min(380.) };
-        div()
+                })),
+            )
+        } else {
+            bar.child(if self.scanning { "Add a filter. The scan is still running." } else { "Add a filter" })
+                .child(div().flex_1())
+                .when(!self.filters.is_empty(), |d| {
+                    d.child(link("sug-clear", "Clear filters", t).text_color(t.ink2).on_click(cx.listener(|this, _, _, cx| {
+                        this.filters.clear();
+                        cx.notify();
+                    })))
+                })
+                .child(link("sug-done", "Show results", t).tooltip(tip(format!("{MOD} ↵ adds a filter and closes this"), "", t)).font_weight(FontWeight::MEDIUM).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.close_panel();
+                        cx.notify();
+                    },
+                )))
+        };
+        let list_h = if self.sugs.is_empty() { 96. } else { (self.sugs.len() as f32 * SUG_H + 16.).min(352.) };
+        card(t)
             .w_full()
-            .max_w(px(760.))
-            .mt(px(6.))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(12.))
-            .border_1()
+            .min_h(px(0.))
+            .rounded(px(6.))
             .border_color(t.line2)
-            .bg(t.card)
             .shadow_lg()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(hints)
-            .child(div().h(px(list_h)).flex().flex_col().child(self.sug_list(t, cx)))
+            .child(bar)
+            .child(div().h(px(list_h)).min_h(px(0.)).flex().flex_col().child(self.sug_list(t, cx)))
             .into_any_element()
     }
 
-    /// Floats the dropdown under the search box; clicking outside closes it.
+    /// The suggestions, under the search box. The page closes them on a click outside.
     pub(super) fn suggest_overlay(&self, t: Theme, cx: &mut Context<Self>) -> Div {
-        let top = if MAC { 76. } else { 72. } - 10.;
         div()
             .absolute()
-            .top(px(top))
+            .top(px(SEARCH_BOTTOM + 6.))
             .left_0()
             .right_0()
             .bottom_0()
-            .px_6()
+            .px_8()
+            .pb_4()
             .flex()
-            .gap_6()
-            .bg(t.paper.opacity(0.45))
+            .flex_col()
             .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.close_panel();
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                }),
-            )
-            .child(div().w(px(190.)).flex_shrink_0())
-            .child(div().flex_1().min_w(px(0.)).flex().items_start().justify_center().child(self.suggest_panel(t, cx)))
-            .child(div().w(px(190.)).flex_shrink_0())
+            .child(self.suggest_panel(t, cx))
     }
 
     pub(super) fn sug_list(&self, t: Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -204,12 +145,12 @@ impl TidyDeps {
         div()
             .id(("sug", i))
             .w_full()
-            .h(px(62.))
+            .h(px(SUG_H))
             .px_3()
             .flex()
             .items_center()
-            .gap_4()
-            .rounded(px(10.))
+            .gap_3()
+            .rounded(px(6.))
             .cursor_pointer()
             .when(cur, |d| d.bg(t.sel))
             .when(!cur, |d| d.hover(|s| s.bg(t.hover)))
@@ -217,28 +158,16 @@ impl TidyDeps {
                 this.pick_suggestion(i, true);
                 cx.notify();
             }))
-            .child(
-                div()
-                    .px(px(12.))
-                    .py(px(5.))
-                    .flex()
-                    .flex_col()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(if cur { t.line2 } else { t.line })
-                    .bg(t.card)
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(f.title()))
-                    .child(div().text_size(px(12.)).text_color(t.muted).child(f.kind())),
-            )
+            .child(div().min_w(px(0.)).truncate().font_weight(FontWeight::MEDIUM).child(f.title()))
+            .child(div().flex_shrink_0().text_size(px(13.5)).text_color(t.muted).child(f.kind()))
             .when(current, |d| d.child(div().text_size(px(12.5)).text_color(t.muted).child("current")))
             .child(div().flex_1())
-            .child(div().text_size(px(12.5)).text_color(t.muted).child(match n {
+            .child(div().flex_shrink_0().text_size(px(13.5)).text_color(t.muted).child(match n {
                 0 => "no matches".to_string(),
                 1 => "1 item".to_string(),
                 n => format!("{n} items"),
             }))
-            .child(div().w(px(90.)).flex().justify_end().font_family(MONO).text_size(px(13.)).child(if *n > 0 { fmt_bytes(*bytes) } else { String::new() }))
-            .child(div().w(px(24.)).flex().justify_end().when(cur, |d| d.child(kbd("↵", t))))
+            .child(div().w(px(90.)).flex_shrink_0().flex().justify_end().child(if *n > 0 { fmt_bytes(*bytes) } else { String::new() }))
             .into_any_element()
     }
 }

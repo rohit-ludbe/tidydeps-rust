@@ -1,10 +1,10 @@
 //! TidyDeps GPUI interface: the "Command" design.
 //!
-//! Search first and keyboard first. A search field on top, results grouped
-//! below (suggested / check first / active / shared caches), and a preview
-//! pane for the item under the cursor. Palette: ink on warm paper.
-//! Type: IBM Plex Serif for titles only, Geist for everything else, Geist Mono
-//! for sizes and commands. Fonts are bundled, so it looks the same on macOS.
+//! Search first and keyboard first. Every page opens with a headline and one
+//! search box, a roomy list below, and on the right the details of the item
+//! under the cursor. Black on off-white, with one yellow highlighter.
+//! Type: Geist Mono for headings and buttons, Geist for everything else.
+//! Fonts and icons are bundled, so it looks the same everywhere.
 
 use crate::system::update::{self, Update};
 use crate::clean::auto::{self, Run, Settings};
@@ -18,7 +18,7 @@ use gpui::{
     actions, div, point, prelude::*, px, relative, rgb, size, uniform_list, AnyElement, AnyView, App, Bounds, ClickEvent,
     Context, Div, ElementId, FocusHandle, FontWeight, Hsla, KeyBinding, KeyDownEvent, Menu, MenuItem, MouseButton,
     PathPromptOptions, PromptLevel, ScrollStrategy, SharedString, Stateful, TitlebarOptions, UniformListScrollHandle,
-    Global, QuitMode, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions,
+    Global, QuitMode, Window, WindowBounds, WindowHandle, WindowOptions,
 };
 use gpui_platform::application;
 use std::borrow::Cow;
@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 mod filters;
 mod format;
 mod header;
+mod icons;
 mod keys;
 mod ports_view;
 mod results;
@@ -44,7 +45,9 @@ pub use window::run;
 
 use filters::*;
 use format::*;
+use icons::*;
 use results::*;
+use settings::SettingsTab;
 use theme::*;
 use widgets::*;
 
@@ -87,10 +90,10 @@ enum UpdateState {
 struct TidyDeps {
     focus: FocusHandle,
     page: Page,
+    settings_tab: SettingsTab,
     query: String,
     filters: Vec<Filter>,
     editing: Option<usize>, // chip being replaced
-    dark: bool,
     suggest_open: bool,
     sugs: Vec<(Filter, usize, u64)>,
     sug_cursor: Option<usize>, // nothing is highlighted until you type or press ↓
@@ -179,9 +182,9 @@ impl TidyDeps {
             query: String::new(),
             focus: cx.focus_handle(),
             page,
+            settings_tab: SettingsTab::General,
             filters: Vec::new(),
             editing: None,
-            dark: false,
             sugs: Vec::new(),
             sug_cursor: None,
             sug_scroll: UniformListScrollHandle::new(),
@@ -388,7 +391,7 @@ impl TidyDeps {
             .iter()
             .filter(|v| p.starts_with(&v.mount))
             .max_by_key(|v| v.mount.as_os_str().len())
-            .map(|v| format!("{} {}", v.mount.display(), v.name))
+            .map(|v| if v.name.is_empty() { v.mount.display().to_string() } else { v.name.clone() })
             .unwrap_or_default()
     }
 }
@@ -400,25 +403,18 @@ fn dev_page() -> Option<String> {
 
 impl Render for TidyDeps {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let forced = if cfg!(debug_assertions) { std::env::var("TIDYDEPS_DEV_THEME").ok() } else { None };
-        let mode = forced.unwrap_or_else(|| self.auto.mode.clone());
-        let dark = match mode.as_str() {
-            "dark" => true,
-            "light" => false,
-            _ => matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark),
-        };
-        self.dark = dark;
-        let t = Theme::pick(dark);
+        let t = Theme::new();
         self.rebuild_lines();
         if self.suggest_open {
             self.rebuild_suggestions();
         }
 
-        let fresh = self.rows.is_empty() && !self.scanning && self.elapsed.is_none();
-        let nothing = self.rows.is_empty() && !self.scanning && self.elapsed.is_some();
+        // Nothing scanned yet; typing opens the search all the same.
+        let fresh = self.rows.is_empty() && !self.scanning && self.elapsed.is_none() && !self.suggest_open && self.filters.is_empty();
+        let nothing = self.rows.is_empty() && !self.scanning && self.elapsed.is_some() && !self.suggest_open;
         let body = match self.page {
             Page::Settings => self.settings_view(t, cx),
-            Page::Storage => self.storage_view(f32::from(window.viewport_size().width), t, cx),
+            Page::Storage => self.storage_view(f32::from(window.viewport_size().width), f32::from(window.viewport_size().height), t, cx),
             Page::Ports => self.ports_view(t, cx),
             Page::Results if fresh => self.welcome(t, cx),
             Page::Results if nothing => self.all_clean(t, cx),
@@ -439,13 +435,11 @@ impl Render for TidyDeps {
             .bg(t.paper)
             .text_color(t.ink)
             .font_family(SANS)
-            .text_size(px(14.))
+            .text_size(px(15.))
             .child(self.header(t, cx))
-            .child(self.nav(t, cx))
             .children(self.update_bar(t, cx))
-            .children(self.notice_bar(t))
+            .children(self.notice_bar(t, cx))
             .child(div().flex_1().min_h(px(0.)).flex().flex_col().child(body))
             .when(self.page == Page::Results && !fresh && !nothing, |d| d.child(self.footer(t, cx)))
-            .when(self.page == Page::Results && self.suggest_open, |d| d.child(self.suggest_overlay(t, cx)))
     }
 }

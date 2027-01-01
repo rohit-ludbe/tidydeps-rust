@@ -15,6 +15,9 @@ impl TidyDeps {
             "1" => Some(Page::Results),
             "2" => Some(Page::Storage),
             "3" => Some(Page::Ports),
+            // Again goes back to the list, like Esc.
+            "," if self.page == Page::Settings => Some(Page::Results),
+            "," => Some(Page::Settings),
             _ => None,
         } {
             self.go(page);
